@@ -170,9 +170,3 @@ This is part of a series on uncertainty in physics surrogate models:
 - [Lynx-Hare Diffusion Ensemble](https://github.com/ralegionc) — EDM diffusion from scratch on ecological time series
 - [Darcy FNO + MC Dropout](https://github.com/ralegionc) — FNO surrogate with uncertainty quantification and OOD detection
 - **This project** — generative super-resolution with PhysicsNeMo diffusion module
-
----
-
-## Acknowledgements
-
-Thanks to [Anas Farooqui](https://www.linkedin.com/in/anas-farooqui-5617b1244/) at NVIDIA for pointing toward the custom backbone interface documentation.
