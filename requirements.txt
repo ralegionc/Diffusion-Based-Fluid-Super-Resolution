@@ -1,0 +1,5 @@
+matplotlib>=3.10
+numpy>=2.3
+nvidia-physicsnemo
+warp-lang
+torch>=2.0
