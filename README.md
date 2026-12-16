@@ -2,7 +2,7 @@
 
 Reconstructing high-resolution Darcy flow pressure fields from coarse 32x32 inputs using a conditional diffusion model. Built with NVIDIA's PhysicsNeMo diffusion module and a custom Fourier Neural Operator backbone.
 
-**48.4% lower reconstruction error than bicubic interpolation. Ensemble of 8 samples achieves 61.4% improvement.**
+**48.4% lower reconstruction error than bicubic interpolation on a 4-field test. Sampling an ensemble of 8 adds a per-pixel uncertainty map.**
 
 ---
 
@@ -25,7 +25,7 @@ The key difference from classical super-resolution methods like bicubic interpol
 |---|---|
 | Bicubic interpolation | 0.0215 |
 | Diffusion SR (single sample) | 0.0111 |
-| Diffusion SR (ensemble mean, N=8) | 0.0083 |
+| Diffusion SR (ensemble mean, N=8, one test field) | 0.0083 |
 
 Training: 3000 steps, single GPU, Google Colab.
 
