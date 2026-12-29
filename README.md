@@ -1,172 +1,60 @@
-# Diffusion-Based Fluid Super-Resolution with NVIDIA PhysicsNeMo
+# Sharpening a blurry picture of flowing water
 
-Reconstructing high-resolution Darcy flow pressure fields from coarse 32x32 inputs using a conditional diffusion model. Built with NVIDIA's PhysicsNeMo diffusion module and a custom Fourier Neural Operator backbone.
+Water seeping through soil or rock pushes harder in some places than in others. Engineers calculate that pressure with simulations. A detailed one takes a lot of computing time, and a rough one is quick.
 
-**48.4% lower reconstruction error than bicubic interpolation on a 4-field test. Sampling an ensemble of 8 adds a per-pixel uncertainty map.**
+So can an AI turn the rough result into the detailed one? I trained a model that goes from a **32×32** grid to **128×128**. In a small test, its error was **48% lower** than with the usual way of enlarging images.
 
----
+![Rough input, usual enlargement, my model and the true answer](assets/sr_results.png)
 
-![Super-resolution results](assets/sr_results.png)
-*Left to right: coarse 32x32 input, bicubic baseline, diffusion reconstruction, ground truth. Bottom row: error maps for bicubic (left) and diffusion (right). Darker is better.*
+## Why is that hard?
 
----
+If you enlarge a small photo, your computer fills in the new pixels by blending the ones next to them. It looks smooth but blurry, because nothing new is added. The standard method for this is called **bicubic interpolation**.
 
-## What This Project Does
+My model has seen thousands of examples of what real pressure looks like. So it can fill in details that *make sense*.
 
-Darcy flow describes how fluid moves through a porous medium. Given a permeability field (how porous each patch of material is), the goal is to predict the resulting pressure field. High-resolution simulations of this are expensive. This project trains a diffusion model to reconstruct a full 128x128 pressure field from a coarse 32x32 measurement, using NVIDIA's PhysicsNeMo library.
+## How it works
 
-The key difference from classical super-resolution methods like bicubic interpolation: instead of smoothing between known values, the diffusion model learns the statistical distribution of what physically plausible pressure fields look like and generates from that distribution, conditioned on the coarse input.
+It's a **diffusion model**, the same family that creates images from text.
 
----
+**Training:** take a real, detailed picture and add noise, like the snow on an old TV. Let the network guess the clean picture. Repeat with different amounts of noise.
+
+**Using it:** start with pure noise. Remove a little, look again, remove a little more, 40 times. At each step the network also sees the rough 32×32 version, so it knows which picture it should arrive at.
+
+**The network inside** is a Fourier Neural Operator. It describes the picture as a sum of waves, long ones and short ones. Pressure in one corner affects the opposite corner, and with waves the network can see such long-distance connections at once.
+
+The training data is unlimited, because a physics program from NVIDIA calculates new examples as it goes. I used NVIDIA's PhysicsNeMo library and built the network as a custom part of it.
 
 ## Results
 
-| Method | Relative L2 Error |
+| Method | Error (lower is better) |
 |---|---|
-| Bicubic interpolation | 0.0215 |
-| Diffusion SR (single sample) | 0.0111 |
-| Diffusion SR (ensemble mean, N=8, one test field) | 0.0083 |
+| Usual enlargement | 2.15% |
+| My model | **1.11%** |
+| Average of 8 tries (one example only) | 0.83% |
 
-Training: 3000 steps, single GPU, Google Colab.
+Because the model starts from random noise, every try comes out a bit different. That's useful. Where all eight tries agree, you can trust the picture more. Where they differ, you should be careful.
 
----
+## Try it yourself
 
-## Ensemble: One Input, Many Reconstructions
+You need a graphics card from NVIDIA. The free version of Google Colab works:
 
-Because the model is generative, you can run inference multiple times on the same input and get different but equally plausible reconstructions. The variance across samples gives a free uncertainty estimate.
+1. Open the file `physicsnemo_diffusion_sr_v2_(1).ipynb` from this project in [Google Colab](https://colab.research.google.com).
+2. Choose a GPU under "Runtime".
+3. Run the cells from top to bottom.
 
-![Ensemble results](assets/ensemble_sr.png)
-*Left to right: coarse input, ensemble mean (N=8), per-pixel reconstruction uncertainty, ground truth. The uncertainty map shows where the model's reconstructions disagree, a spatial confidence estimate bicubic interpolation cannot provide.*
-
----
-
-## Architecture
-
-### Custom FNO Backbone
-
-The denoising backbone is a Fourier Neural Operator registered with PhysicsNeMo by subclassing `physicsnemo.core.Module` directly.
-
-```python
-class FNODiffusionBackbone(PhysicsNeMoModule):
-    def forward(self, x, t, condition=None, **kwargs):
-        if condition is not None:
-            x = torch.cat([x, condition], dim=1)   # channel-concat LR condition
-        emb = self.sigma_emb(t)
-        h   = self.lift(x)
-        for block in self.blocks:
-            h = block(h, emb)
-        return self.proj(h)
-```
-
-The FNO operates in the frequency domain via 2D FFT, which lets it capture long-range spatial dependencies in the pressure field efficiently. The low-resolution conditioning signal is channel-concatenated to the noisy input.
-
-**Parameters:** 4,312,705
-
-### PhysicsNeMo Diffusion Components
-
-| Component | Role |
-|---|---|
-| `EDMLoss` | Denoising score-matching training objective |
-| `EDMPreconditioner` | Input/output rescaling across noise levels |
-| `EDMNoiseScheduler` | Karras noise schedule + denoiser factory |
-| `sample()` with Heun solver | 2nd-order ODE reverse diffusion sampler |
-
-These are the real library components, not reimplementations.
-
-### Conditioning
-
-The low-resolution field is derived by downsampling each 128x128 pressure field to 32x32 and upsampling back with bilinear interpolation. This upsampled field is passed as `condition` at both training and inference time, channel-concatenated inside the backbone.
-
----
-
-## Training
-
-![Training loss](assets/training_loss.png)
-*Training loss over 3000 steps. The cosine learning rate schedule causes oscillation, which is expected. The overall trend is downward.*
-
-```python
-loss = loss_fn(model, hr, condition=lr_up).mean()
-optimizer.zero_grad()
-loss.backward()
-torch.nn.utils.clip_grad_norm_(model.parameters(), 0.5)
-optimizer.step()
-```
-
-- Optimizer: Adam, lr=5e-5
-- Schedule: CosineAnnealingLR over 3000 steps
-- Batch size: 4
-- Resolution: 128x128
-
----
-
-## Data
-
-No dataset download required. PhysicsNeMo's `Darcy2D` datapipe generates random permeability/pressure pairs on the fly during training using NVIDIA Warp. Every batch is a freshly solved PDE instance.
-
-```python
-dataloader = Darcy2D(
-    resolution=128,
-    batch_size=4,
-    nr_permeability_freq=5,
-    normaliser=normaliser,
-)
-```
-
----
-
-## Inference Pipeline
-
-```python
-# Bind LR condition to model
-conditioned = partial(model, condition=lr_up)
-
-# Convert to Denoiser via scheduler
-denoiser = scheduler.get_denoiser(x0_predictor=conditioned)
-
-# Initialise latent at sigma_max
-t_steps = scheduler.timesteps(num_steps, device=device)
-x_init  = scheduler.init_latents((1, HR, HR), t_steps[0].expand(B), device=device)
-
-# Run reverse ODE
-x_sr = sample(denoiser=denoiser, xN=x_init,
-               noise_scheduler=scheduler, num_steps=40, solver='heun')
-```
-
----
-
-## Limitations
-
-- 3000 training steps is short. A production surrogate would train significantly longer at higher resolution.
-- The ensemble uncertainty is not formally calibrated — it is a relative confidence signal, not a probability.
-- Single GPU at 128x128. PhysicsNeMo is designed for much larger multi-GPU workloads.
-
----
-
-## Setup
+You can get the project like this:
 
 ```bash
-pip install nvidia-physicsnemo warp-lang
+git clone https://github.com/ralegionc/Diffusion-Based-Fluid-Super-Resolution
 ```
 
-Requires a CUDA-capable GPU. Tested on Google Colab T4/A100.
+## What it can't tell you
 
-Open `physicsnemo_diffusion_sr.ipynb` in Google Colab and run top to bottom.
+- **The test is very small:** four pictures, and only one for the average of eight tries. It shows that the idea works, not exactly how well.
+- **The training was short,** with 3,000 steps.
+- **I only compared it with simple enlargement,** not with other AI methods.
+- **Eight tries that agree can still all be wrong.** I haven't checked how reliable that signal is.
 
----
+## Want the details?
 
-## Stack
-
-- NVIDIA PhysicsNeMo 2.1.1
-- PyTorch
-- NVIDIA Warp
-- Google Colab GPU
-
----
-
-## Related
-
-This is part of a series on uncertainty in physics surrogate models:
-
-- [Lynx-Hare Diffusion Ensemble](https://github.com/ralegionc) — EDM diffusion from scratch on ecological time series
-- [Darcy FNO + MC Dropout](https://github.com/ralegionc) — FNO surrogate with uncertainty quantification and OOD detection
-- **This project** — generative super-resolution with PhysicsNeMo diffusion module
+The [technical write-up](docs/TECHNICAL.md) has the code of the network, the settings and the training curve.
