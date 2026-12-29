@@ -2,7 +2,7 @@
 
 Water seeping through soil or rock pushes harder in some places than in others. Engineers calculate that pressure with simulations. A detailed one takes a lot of computing time, and a rough one is quick.
 
-So can an AI turn the rough result into the detailed one? I trained a model that goes from a **32×32** grid to **128×128**. In a small test, its error was **48% lower** than with the usual way of enlarging images.
+So can an AI turn the rough result into the detailed one? I trained a model that goes from a **32×32** grid to **128×128**. In a small test on four pictures, its error was **48% lower** than with the usual way of enlarging images.
 
 ![Rough input, usual enlargement, my model and the true answer](assets/sr_results.png)
 

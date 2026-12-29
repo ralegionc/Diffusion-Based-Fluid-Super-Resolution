@@ -94,7 +94,7 @@ optimizer.step()
 ```
 
 - Optimizer: Adam, lr=5e-5
-- Schedule: CosineAnnealingLR over 3000 steps
+- Schedule: CosineAnnealingLR with `T_max=800`, so the learning rate falls and rises again over the 3000 steps
 - Batch size: 4
 - Resolution: 128x128
 
@@ -151,7 +151,7 @@ pip install nvidia-physicsnemo warp-lang
 
 Requires a CUDA-capable GPU. Tested on Google Colab T4/A100.
 
-Open `physicsnemo_diffusion_sr.ipynb` in Google Colab and run top to bottom.
+Open `physicsnemo_diffusion_sr_v2_(1).ipynb` in Google Colab and run top to bottom.
 
 ---
 
